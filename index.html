@@ -520,24 +520,32 @@ function drawTacho(){
   const padL=48,padR=14,padT=22,padB=20, plotW=W-padL-padR, plotH=H-padT-padB;
   if(rr.length<1){ tCtx.fillStyle="#6e828a"; tCtx.font="12px system-ui,sans-serif"; tCtx.fillText("No R-R intervals yet.",padL,padT+18);
     $("#tachoLabel").textContent="R-R tachogram"; S._tachoMap=null; return; }
-  let lo=Infinity,hi=-Infinity; for(const v of rr){ if(v<lo)lo=v; if(v>hi)hi=v; }
-  const med=[...rr].sort((a,b)=>a-b)[rr.length>>1];
+  // Scale on valid intervals only: intervals touching an annotated beat
+  // (PVC/PAC/UDA) must not stretch the y-axis.
+  const ex=excludedRR(), valid=rr.filter((_,i)=>!ex.has(i)), src=valid.length?valid:rr;
+  let lo=Infinity,hi=-Infinity; for(const v of src){ if(v<lo)lo=v; if(v>hi)hi=v; }
+  const med=[...src].sort((a,b)=>a-b)[src.length>>1];
   const span=Math.max(hi-lo,1), yLo=lo-span*0.12, yHi=hi+span*0.12, yr=yHi-yLo;
   const X=i=> padL + (rr.length===1 ? plotW/2 : plotW*i/(rr.length-1));
   const Y=v=> padT + plotH*(1-(v-yLo)/yr);
+  const Yc=v=> Math.max(padT, Math.min(padT+plotH, Y(v)));   // clamp off-scale points to the frame
   tCtx.strokeStyle="#d3dde1"; tCtx.lineWidth=1; tCtx.strokeRect(padL,padT,plotW,plotH);
   tCtx.fillStyle="#6e828a"; tCtx.font="11px system-ui,sans-serif"; tCtx.textBaseline="middle"; tCtx.textAlign="right";
   for(const v of [yHi,med,yLo]) tCtx.fillText(Math.round(v)+"", padL-6, Y(v));
   tCtx.strokeStyle="#94a3b8"; tCtx.setLineDash([5,4]); tCtx.beginPath(); tCtx.moveTo(padL,Y(med)); tCtx.lineTo(padL+plotW,Y(med)); tCtx.stroke(); tCtx.setLineDash([]);
   tCtx.strokeStyle="#b8c4cb"; tCtx.lineWidth=1.2; tCtx.beginPath();
-  for(let i=0;i<rr.length;i++){ const x=X(i),y=Y(rr[i]); i?tCtx.lineTo(x,y):tCtx.moveTo(x,y); } tCtx.stroke();
+  for(let i=0;i<rr.length;i++){ const x=X(i),y=Yc(rr[i]); i?tCtx.lineTo(x,y):tCtx.moveTo(x,y); } tCtx.stroke();
   const cls=C.classifyBeats(S.time,S.peakIdx), R=rr.length>200?1.9:2.7;
-  for(let i=0;i<rr.length;i++){ const beat=S.peakIdx[i+1], x=X(i), y=Y(rr[i]);
-    tCtx.beginPath(); tCtx.arc(x,y,R,0,7); tCtx.fillStyle=peakColor(beat,cls); tCtx.fill();
-    if(beat===S.selected){ tCtx.beginPath(); tCtx.arc(x,y,R+3,0,7); tCtx.strokeStyle="#f59e0b"; tCtx.lineWidth=2; tCtx.stroke(); } }
+  for(let i=0;i<rr.length;i++){ const beat=S.peakIdx[i+1], x=X(i), y=Yc(rr[i]);
+    const tag=S.tags[beat]||S.tags[S.peakIdx[i]], isEx=ex.has(i), rad=isEx?R+3.2:R;
+    tCtx.beginPath(); tCtx.arc(x,y,rad,0,7);
+    tCtx.fillStyle=isEx?(tag==="uda"?COL.uda:COL.pvc):peakColor(beat,cls); tCtx.fill();
+    if(isEx){ tCtx.strokeStyle="#fff"; tCtx.lineWidth=1; tCtx.stroke(); }
+    if(beat===S.selected){ tCtx.beginPath(); tCtx.arc(x,y,rad+3,0,7); tCtx.strokeStyle="#f59e0b"; tCtx.lineWidth=2; tCtx.stroke(); } }
   tCtx.fillStyle="#6e828a"; tCtx.textAlign="left"; tCtx.textBaseline="alphabetic"; tCtx.fillText("beat →", padL, H-6);
-  const mean=rr.reduce((a,b)=>a+b,0)/rr.length;
-  $("#tachoLabel").textContent=`R-R tachogram · ${rr.length} intervals · mean ${Math.round(mean)} ms · median ${Math.round(med)} ms`;
+  const mean=src.reduce((a,b)=>a+b,0)/src.length;
+  $("#tachoLabel").textContent=`R-R tachogram · ${rr.length} intervals · mean ${Math.round(mean)} ms · median ${Math.round(med)} ms`
+    +(ex.size?` · ${ex.size} excluded`:"");
   S._tachoMap={padL,plotW,n:rr.length};
 }
 tCanvas.addEventListener("click",e=>{
